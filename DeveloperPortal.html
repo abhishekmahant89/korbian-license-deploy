@@ -241,6 +241,9 @@
             <div id="pwaInstalledBadge" style="display: none; background: rgba(16, 185, 129, 0.15); border: 1px solid #10B981; color: #34D399; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 12px; align-items: center; gap: 6px;">
                 ✨ Installed App
             </div>
+            <button onclick="openDeployModal()" style="background: linear-gradient(135deg, #7C3AED, #4F46E5); border: 1px solid #A78BFA; color: white; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+                🚀 Deploy / CI-CD
+            </button>
             <button onclick="openMasterRecoveryModal()" style="background: #D97706; border: 1px solid #FBBF24; color: white; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
                 🔐 Master Recovery
             </button>
@@ -696,6 +699,104 @@
             </div>
             <div style="display:flex; justify-content:flex-end; margin-top:12px;">
                 <button class="btn-cancel" onclick="closeMasterRecoveryModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Deployment & CI/CD Hub Modal -->
+    <div id="deployCicdModal" class="modal-overlay">
+        <div class="modal" style="width: 1080px; max-width: 97vw; max-height: 92vh; display: flex; flex-direction: column;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h3 style="font-size:18px; color:#A78BFA; margin:0;">🚀 Deployment, Server Shift &amp; CI/CD Settings</h3>
+                <button onclick="closeDeployModal()" style="background:transparent;border:none;color:#94A3B8;font-size:18px;cursor:pointer;">✕</button>
+            </div>
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.45;">
+                Configure target server profiles (new Render account, VPS, Railway, Coolify) with AES-256-GCM encrypted Deploy Hooks / Render API keys. Use your same <strong>Developer Password</strong> (<code>DEVELOPER_MASTER_PASSWORD</code>) to unlock, trigger auto-deploy, run health probes, and generate migration / GitHub Actions scripts.
+            </p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+                <input type="password" id="deployDevPwd" class="modal-input" placeholder="Developer Password" style="width:220px; margin:0; padding:8px 10px;">
+                <button type="button" onclick="loadDeployTargets()" style="background:#7C3AED; color:white; padding:8px 14px; border-radius:8px; border:none; font-weight:700; cursor:pointer;">🔓 Unlock &amp; Load</button>
+                <button type="button" onclick="resetDeployForm()" style="background:#334155; color:white; padding:8px 12px; border-radius:8px; border:none; font-weight:600; cursor:pointer;">➕ New Target</button>
+                <button type="button" onclick="loadDeployLogs()" style="background:#1E293B; border:1px solid #334155; color:#CBD5E1; padding:8px 12px; border-radius:8px; font-weight:600; cursor:pointer;">📋 Deploy Logs</button>
+                <button type="button" onclick="exportDeployTargetsJson()" style="background:#0F172A; border:1px solid #38BDF8; color:#38BDF8; padding:8px 12px; border-radius:8px; font-weight:600; cursor:pointer;">💾 Export JSON</button>
+            </div>
+            <div id="deployStatusMsg" style="font-size:12.5px; margin-bottom:8px; color:#38BDF8;"></div>
+
+            <div style="flex:1; overflow-y:auto; display:grid; grid-template-columns:1.05fr 1fr; gap:14px; min-height:280px;">
+                <!-- Left: Target Profile Form -->
+                <div style="background:#0F172A; border:1px solid var(--border-color); border-radius:10px; padding:12px;">
+                    <div id="deployFormTitle" style="font-weight:700; color:#F8FAFC; font-size:13px; margin-bottom:8px;">New Target Profile</div>
+                    <input type="hidden" id="dtId" value="0">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Target Name *</label>
+                            <input type="text" id="dtName" class="modal-input" placeholder="e.g. Render Account 2" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Provider</label>
+                            <select id="dtProvider" class="modal-input" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                                <option value="Render">Render</option>
+                                <option value="Webhook">Webhook (Railway/Coolify)</option>
+                                <option value="DockerVPS">Docker / Custom VPS</option>
+                                <option value="GitHubActions">GitHub Actions</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Target API URL (https://)</label>
+                            <input type="text" id="dtApiUrl" class="modal-input" placeholder="https://new-api.example.com" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Target License Hub URL (https://)</label>
+                            <input type="text" id="dtLicUrl" class="modal-input" placeholder="https://new-license.example.com" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">GitHub Deploy Repo</label>
+                            <input type="text" id="dtRepo" class="modal-input" value="abhishekmahant89/korbian-hotel-api-deploy" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Branch</label>
+                            <input type="text" id="dtBranch" class="modal-input" value="main" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Health Check Path</label>
+                            <input type="text" id="dtHealth" class="modal-input" value="/health/database" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">New DB Host (for scripts)</label>
+                            <input type="text" id="dtDbHost" class="modal-input" placeholder="dpg-xxx.render.com" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Render Service ID (optional)</label>
+                            <input type="text" id="dtRenderSid" class="modal-input" placeholder="srv-xxxxxxxx" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#94A3B8;">Render API Key (encrypted)</label>
+                            <input type="password" id="dtRenderKey" class="modal-input" placeholder="Leave blank to keep saved" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                        </div>
+                    </div>
+                    <label style="font-size:11px; color:#94A3B8;">Deploy Hook URL (https://, encrypted — Render/Railway/Coolify)</label>
+                    <input type="password" id="dtHookUrl" class="modal-input" placeholder="Leave blank to keep saved" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
+                    <label style="font-size:11px; color:#94A3B8;">Notes</label>
+                    <input type="text" id="dtNotes" class="modal-input" placeholder="Region, account email, cutover notes..." style="margin:2px 0 10px 0; padding:7px 9px; font-size:12px;">
+                    <div style="display:flex; gap:8px; justify-content:flex-end;">
+                        <button type="button" onclick="saveDeployTarget()" style="background:#10B981; color:#052E16; font-weight:800; border:none; border-radius:8px; padding:8px 16px; cursor:pointer;">💾 Save Target Profile</button>
+                    </div>
+                </div>
+
+                <!-- Right: Saved Targets + Scripts / Logs -->
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="background:#0F172A; border:1px solid var(--border-color); border-radius:10px; padding:10px; max-height:220px; overflow-y:auto;">
+                        <div style="font-weight:700; color:#F8FAFC; font-size:12.5px; margin-bottom:6px;">Saved Target Servers</div>
+                        <div id="deployTargetsList" style="font-size:12px; color:var(--text-muted);">Unlock with Developer Password to view saved profiles.</div>
+                    </div>
+                    <div id="deployOutputBox" style="background:#0F172A; border:1px solid var(--border-color); border-radius:10px; padding:10px; flex:1; overflow-y:auto; min-height:140px; font-size:11.5px; color:#CBD5E1;">
+                        <div style="color:#64748B;">Select a target and click <strong>Trigger Deploy</strong>, <strong>Health Check</strong>, or <strong>Migration Scripts</strong>.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+                <button class="btn-cancel" onclick="closeDeployModal()">Close</button>
             </div>
         </div>
     </div>
@@ -1684,6 +1785,241 @@
                 }, 800);
             }
         });
+
+        // Deployment & CI/CD Hub
+        let savedDeployTargets = [];
+
+        function openDeployModal() {
+            document.getElementById('deployCicdModal').style.display = 'flex';
+            document.getElementById('deployStatusMsg').innerText = '';
+        }
+
+        function closeDeployModal() {
+            document.getElementById('deployCicdModal').style.display = 'none';
+            document.getElementById('deployDevPwd').value = '';
+            document.getElementById('dtRenderKey').value = '';
+            document.getElementById('dtHookUrl').value = '';
+        }
+
+        function getDeployPwd() {
+            return document.getElementById('deployDevPwd').value;
+        }
+
+        function setDeployStatus(msg, color = '#38BDF8') {
+            const el = document.getElementById('deployStatusMsg');
+            el.style.color = color;
+            el.innerText = msg;
+        }
+
+        function resetDeployForm() {
+            document.getElementById('dtId').value = '0';
+            document.getElementById('deployFormTitle').innerText = 'New Target Profile';
+            document.getElementById('dtName').value = '';
+            document.getElementById('dtProvider').value = 'Render';
+            document.getElementById('dtApiUrl').value = '';
+            document.getElementById('dtLicUrl').value = '';
+            document.getElementById('dtRepo').value = 'abhishekmahant89/korbian-hotel-api-deploy';
+            document.getElementById('dtBranch').value = 'main';
+            document.getElementById('dtHealth').value = '/health/database';
+            document.getElementById('dtDbHost').value = '';
+            document.getElementById('dtRenderSid').value = '';
+            document.getElementById('dtRenderKey').value = '';
+            document.getElementById('dtHookUrl').value = '';
+            document.getElementById('dtNotes').value = '';
+        }
+
+        function editDeployTarget(id) {
+            const t = savedDeployTargets.find(x => x.id === id);
+            if (!t) return;
+            document.getElementById('dtId').value = String(t.id);
+            document.getElementById('deployFormTitle').innerText = `Edit Target: ${t.name}`;
+            document.getElementById('dtName').value = t.name || '';
+            document.getElementById('dtProvider').value = t.provider || 'Render';
+            document.getElementById('dtApiUrl').value = t.targetApiUrl || '';
+            document.getElementById('dtLicUrl').value = t.targetLicenseUrl || '';
+            document.getElementById('dtRepo').value = t.gitRepo || '';
+            document.getElementById('dtBranch').value = t.gitBranch || 'main';
+            document.getElementById('dtHealth').value = t.healthCheckPath || '/health/database';
+            document.getElementById('dtDbHost').value = t.targetDbHost || '';
+            document.getElementById('dtRenderSid').value = t.renderServiceId || '';
+            document.getElementById('dtRenderKey').value = '';
+            document.getElementById('dtHookUrl').value = '';
+            document.getElementById('dtNotes').value = t.notes || '';
+            setDeployStatus(`Loaded '${t.name}'. Blank secret fields keep existing encrypted values.`);
+        }
+
+        async function loadDeployTargets() {
+            const pwd = getDeployPwd();
+            if (!pwd) { setDeployStatus('Enter Developer Password first.', '#F87171'); return; }
+            setDeployStatus('Authenticating & loading targets...');
+            try {
+                const res = await fetch('/api/deploy/targets', { headers: { 'X-Developer-Password': pwd } });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setDeployStatus(data.error || 'Access denied.', '#F87171'); return; }
+                savedDeployTargets = data.targets || [];
+                const box = document.getElementById('deployTargetsList');
+                if (savedDeployTargets.length === 0) {
+                    box.innerHTML = '<div style="color:#94A3B8; padding:6px;">No target servers saved yet. Fill the form on the left and click Save Target Profile.</div>';
+                } else {
+                    box.innerHTML = savedDeployTargets.map(t => `<div style="border:1px solid #243049; border-radius:8px; padding:8px; margin-bottom:6px; background:#131B2A;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <div><strong style="color:#F8FAFC;">${escapeHtml(t.name)}</strong> <span style="font-size:10px; padding:2px 6px; border-radius:5px; background:#1E293B; color:#A78BFA;">${escapeHtml(t.provider)}</span></div>
+                            <span style="font-size:10px; color:${(t.hasDeployHook || t.hasRenderApiKey) ? '#34D399' : '#FBBF24'};">${t.hasRenderApiKey ? '🔑 Render API' : (t.hasDeployHook ? '🪝 Hook Ready' : 'No Trigger Secret')}</span>
+                        </div>
+                        <div style="font-size:11px; color:#94A3B8; margin:3px 0;">${escapeHtml(t.targetApiUrl || '(no API URL)')} • ${escapeHtml(t.gitRepo)}@${escapeHtml(t.gitBranch)}</div>
+                        <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:5px;">
+                            <button onclick="triggerAutoDeploy(${t.id})" style="background:#7C3AED;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🚀 Deploy</button>
+                            <button onclick="checkTargetHealth(${t.id})" style="background:#0284C7;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🩺 Health</button>
+                            <button onclick="loadMigrationScripts(${t.id})" style="background:#059669;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">📜 Scripts</button>
+                            <button onclick="editDeployTarget(${t.id})" style="background:#334155;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;cursor:pointer;">Edit</button>
+                            <button onclick="deleteDeployTarget(${t.id})" style="background:#7F1D1D;color:#FCA5A5;border:none;border-radius:5px;padding:4px 8px;font-size:11px;cursor:pointer;">Del</button>
+                        </div>
+                    </div>`).join('');
+                }
+                setDeployStatus(`Unlocked ${savedDeployTargets.length} target profile(s).`, '#34D399');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function saveDeployTarget() {
+            const pwd = getDeployPwd();
+            if (!pwd) { setDeployStatus('Enter Developer Password first.', '#F87171'); return; }
+            const payload = {
+                id: parseInt(document.getElementById('dtId').value || '0', 10),
+                name: document.getElementById('dtName').value.trim(),
+                provider: document.getElementById('dtProvider').value,
+                targetApiUrl: document.getElementById('dtApiUrl').value.trim(),
+                targetLicenseUrl: document.getElementById('dtLicUrl').value.trim(),
+                gitRepo: document.getElementById('dtRepo').value.trim(),
+                gitBranch: document.getElementById('dtBranch').value.trim(),
+                healthCheckPath: document.getElementById('dtHealth').value.trim(),
+                targetDbHost: document.getElementById('dtDbHost').value.trim(),
+                renderServiceId: document.getElementById('dtRenderSid').value.trim(),
+                renderApiKey: document.getElementById('dtRenderKey').value.trim() || null,
+                deployHookUrl: document.getElementById('dtHookUrl').value.trim() || null,
+                notes: document.getElementById('dtNotes').value.trim(),
+                isActive: true
+            };
+            if (!payload.name) { setDeployStatus('Target Name is required.', '#F87171'); return; }
+            try {
+                const res = await fetch('/api/deploy/targets', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Developer-Password': pwd },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setDeployStatus(data.error || 'Failed to save.', '#F87171'); return; }
+                document.getElementById('dtRenderKey').value = '';
+                document.getElementById('dtHookUrl').value = '';
+                resetDeployForm();
+                setDeployStatus(data.message || 'Saved target profile!', '#34D399');
+                await loadDeployTargets();
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function deleteDeployTarget(id) {
+            if (!confirm('Delete this target server profile?')) return;
+            const pwd = getDeployPwd();
+            const res = await fetch(`/api/deploy/targets/${id}`, { method: 'DELETE', headers: { 'X-Developer-Password': pwd } });
+            if (res.ok) { setDeployStatus('Target deleted.', '#FBBF24'); await loadDeployTargets(); }
+            else { setDeployStatus('Delete failed.', '#F87171'); }
+        }
+
+        async function triggerAutoDeploy(id) {
+            if (!confirm('Trigger live auto-deploy for this target now?')) return;
+            const pwd = getDeployPwd();
+            setDeployStatus('Triggering remote auto-deploy...', '#A78BFA');
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const res = await fetch(`/api/deploy/targets/${id}/trigger`, { method: 'POST', headers: { 'X-Developer-Password': pwd } });
+                const data = await res.json();
+                out.innerHTML = `<div style="font-weight:700; color:${data.success ? '#34D399' : '#F87171'}; margin-bottom:4px;">Deploy Trigger: ${data.success ? 'SUCCESS' : 'FAILED'} (HTTP ${data.httpStatus || '-'}, ${data.durationMs || 0}ms)</div><pre style="white-space:pre-wrap; word-break:break-word; color:#CBD5E1; font-size:11px;">${escapeHtml(data.responsePreview || data.error || '')}</pre>`;
+                setDeployStatus(data.success ? 'Auto-deploy triggered!' : (data.error || 'Deploy trigger failed.'), data.success ? '#34D399' : '#F87171');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function checkTargetHealth(id) {
+            const pwd = getDeployPwd();
+            setDeployStatus('Running live health probe...', '#38BDF8');
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const res = await fetch(`/api/deploy/targets/${id}/health`, { method: 'POST', headers: { 'X-Developer-Password': pwd } });
+                const data = await res.json();
+                if (!res.ok) { setDeployStatus(data.error || 'Health check failed.', '#F87171'); return; }
+                out.innerHTML = `<div style="font-weight:700; color:${data.success ? '#34D399' : '#F87171'}; margin-bottom:6px;">Health Probe Results</div>` +
+                    (data.checks || []).map(c => `<div style="border-bottom:1px solid #1E293B; padding:6px 0;">
+                        <strong style="color:${c.ok ? '#34D399' : '#F87171'};">${c.ok ? '✅' : '❌'} ${escapeHtml(c.label)}</strong> — HTTP ${c.httpStatus || 'ERR'} (${c.durationMs}ms)<br>
+                        <span style="color:#94A3B8; font-size:10.5px;">${escapeHtml(c.url)}</span><br>
+                        <code style="font-size:10.5px; color:#CBD5E1;">${escapeHtml(c.preview)}</code>
+                    </div>`).join('');
+                setDeployStatus(data.success ? 'All target endpoints healthy!' : 'One or more health checks failed.', data.success ? '#34D399' : '#FBBF24');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function loadMigrationScripts(id) {
+            const pwd = getDeployPwd();
+            setDeployStatus('Generating migration & CI/CD scripts...');
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const res = await fetch(`/api/deploy/targets/${id}/scripts`, { headers: { 'X-Developer-Password': pwd } });
+                const d = await res.json();
+                if (!res.ok || !d.success) { setDeployStatus(d.error || 'Failed to generate scripts.', '#F87171'); return; }
+                const block = (title, code, cid) => `<div style="margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
+                        <strong style="color:#38BDF8;">${title}</strong>
+                        <button onclick="copyText(document.getElementById('${cid}').innerText)" style="background:#334155;color:white;border:none;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer;">Copy</button>
+                    </div>
+                    <pre id="${cid}" style="background:#020617; border:1px solid #1E293B; border-radius:6px; padding:8px; overflow-x:auto; white-space:pre-wrap; font-size:10.5px; color:#E2E8F0;">${escapeHtml(code)}</pre>
+                </div>`;
+                out.innerHTML = block('1. PostgreSQL Backup/Restore (PowerShell)', d.pgPowerShell, 'scrPgPs') +
+                    block('2. PostgreSQL Backup/Restore (Bash)', d.pgBash, 'scrPgSh') +
+                    block('3. Docker Compose (Full Stack for VPS)', d.dockerCompose, 'scrCompose') +
+                    block('4. GitHub Actions CI/CD (.github/workflows/deploy.yml)', d.githubActionsYml, 'scrGha') +
+                    block('5. Cloudflare DNS & Env Cutover Checklist', d.dnsCutover, 'scrDns');
+                setDeployStatus(`Generated scripts for '${d.targetName}'.`, '#34D399');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function loadDeployLogs() {
+            const pwd = getDeployPwd();
+            if (!pwd) { setDeployStatus('Enter Developer Password first.', '#F87171'); return; }
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const res = await fetch('/api/deploy/logs?limit=40', { headers: { 'X-Developer-Password': pwd } });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setDeployStatus(data.error || 'Access denied.', '#F87171'); return; }
+                out.innerHTML = '<div style="font-weight:700; color:#F8FAFC; margin-bottom:6px;">Recent Deploy &amp; Health Logs</div>' +
+                    ((data.logs || []).map(l => `<div style="border-bottom:1px solid #1E293B; padding:5px 0;">
+                        <span style="color:#94A3B8;">${formatDate(l.createdAtUtc)}</span> • <strong>${escapeHtml(l.targetName)}</strong> • <span style="color:${l.status === 'Success' ? '#34D399' : (l.status === 'Failed' ? '#F87171' : '#38BDF8')};">${escapeHtml(l.action)} (${escapeHtml(l.status)})</span><br>
+                        <span style="color:#CBD5E1; font-size:10.5px;">${escapeHtml(l.message)}</span>
+                    </div>`).join('') || '<div style="color:#94A3B8;">No logs recorded yet.</div>');
+                setDeployStatus(`Loaded ${data.count} log(s).`, '#34D399');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        function exportDeployTargetsJson() {
+            if (!savedDeployTargets || savedDeployTargets.length === 0) {
+                setDeployStatus('Unlock and load targets first before exporting.', '#FBBF24');
+                return;
+            }
+            const blob = new Blob([JSON.stringify({ exportedAtUtc: new Date().toISOString(), targets: savedDeployTargets }, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'korbian-deploy-targets-no-secrets.json';
+            a.click();
+            setDeployStatus('Exported target profiles JSON (secrets excluded).', '#34D399');
+        }
 
         const MASTER_RECOVERY_API_BASE = 'https://api.abhishekmahant.in';
 

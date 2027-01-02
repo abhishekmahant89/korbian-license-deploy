@@ -53,6 +53,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LicenseDb>();
     await db.InitializeAsync();
+    await DeploymentCiCdEndpoints.EnsureDeploymentSchemaAsync(dbPath);
 }
 
 // -------------------------------------------------------------
@@ -381,5 +382,7 @@ string GetPortalHtml()
 
 app.MapGet("/", () => Results.Content(GetPortalHtml(), "text/html", System.Text.Encoding.UTF8));
 app.MapGet("/admin", () => Results.Content(GetPortalHtml(), "text/html", System.Text.Encoding.UTF8));
+
+app.MapDeploymentCiCdEndpoints(dbPath);
 
 app.Run();
