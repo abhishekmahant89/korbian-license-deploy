@@ -32,6 +32,8 @@ public record DeploymentTargetDto(
     string? Notes,
     bool IsActive);
 
+public record RenderInspectCustomRequest(string RenderApiKey, string? Label);
+
 public static class DeploymentCiCdEndpoints
 {
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
@@ -578,6 +580,240 @@ public static class DeploymentCiCdEndpoints
             }
             return Results.Ok(new { success = true, count = logs.Count, logs });
         });
+
+        // 8. Inspect saved Render target account (Web Services + PostgreSQL connection strings/passwords + Env Vars)
+        app.MapPost("/api/deploy/targets/{id:long}/render-inspect", async (long id, HttpContext ctx, CancellationToken ct) =>
+        {
+            var auth = await AuthorizeDeveloperAsync(ctx, ct);
+            if (!auth.Ok) return Results.Json(new { success = false, error = auth.Error }, statusCode: auth.StatusCode);
+
+            var target = await GetTargetRawAsync(connStr, id, ct);
+            if (target == null) return Results.NotFound(new { success = false, error = "Target not found." });
+
+            var key = DeriveKey(auth.Password!);
+            string renderKey = SafeDecrypt(target.EncryptedRenderKey, key);
+            if (string.IsNullOrWhiteSpace(renderKey))
+                return Results.BadRequest(new { success = false, error = "No Render API Key saved on this target profile. Edit target and save its Render API Key first." });
+            if (renderKey.StartsWith("[DecryptError"))
+                return Results.BadRequest(new { success = false, error = "Saved Render API Key could not be decrypted. Re-enter and save it." });
+
+            return await InspectRenderAccountAsync(connStr, id, target.Name, renderKey.Trim(), ct);
+        });
+
+        // 9. One-time inspect for Old or New Render Account without saving the API key
+        app.MapPost("/api/deploy/render-inspect-custom", async (HttpContext ctx, RenderInspectCustomRequest req, CancellationToken ct) =>
+        {
+            var auth = await AuthorizeDeveloperAsync(ctx, ct);
+            if (!auth.Ok) return Results.Json(new { success = false, error = auth.Error }, statusCode: auth.StatusCode);
+            if (string.IsNullOrWhiteSpace(req.RenderApiKey))
+                return Results.BadRequest(new { success = false, error = "Render API Key is required." });
+
+            string label = string.IsNullOrWhiteSpace(req.Label) ? "Render Account" : req.Label.Trim();
+            return await InspectRenderAccountAsync(connStr, null, label, req.RenderApiKey.Trim(), ct);
+        });
+    }
+
+    private static async Task<IResult> InspectRenderAccountAsync(
+        string connStr, long? targetId, string label, string renderApiKey, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            // Fetch Web Services
+            var servicesJson = await RenderGetAsync("https://api.render.com/v1/services?limit=25", renderApiKey, ct);
+            if (!servicesJson.Ok)
+                return Results.Json(new { success = false, error = $"Render API /services failed (HTTP {servicesJson.StatusCode}): {servicesJson.Error}" }, statusCode: servicesJson.StatusCode == 401 ? 401 : 502);
+
+            var services = new List<object>();
+            int totalEnvCount = 0;
+
+            using (var doc = JsonDocument.Parse(servicesJson.Body))
+            {
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in doc.RootElement.EnumerateArray())
+                    {
+                        var svc = entry.TryGetProperty("service", out var sProp) ? sProp : entry;
+                        string sid = GetStr(svc, "id");
+                        string sname = GetStr(svc, "name");
+                        string stype = GetStr(svc, "type");
+                        string repo = GetStr(svc, "repo");
+                        string branch = GetStr(svc, "branch");
+                        string suspended = GetStr(svc, "suspended");
+                        string updatedAt = GetStr(svc, "updatedAt");
+                        string url = "";
+                        string region = "";
+                        string plan = "";
+                        if (svc.TryGetProperty("serviceDetails", out var det) && det.ValueKind == JsonValueKind.Object)
+                        {
+                            url = GetStr(det, "url");
+                            region = GetStr(det, "region");
+                            plan = GetStr(det, "plan");
+                        }
+
+                        var envVars = new List<object>();
+                        if (!string.IsNullOrEmpty(sid))
+                        {
+                            var envResp = await RenderGetAsync($"https://api.render.com/v1/services/{Uri.EscapeDataString(sid)}/env-vars?limit=100", renderApiKey, ct);
+                            if (envResp.Ok)
+                            {
+                                using var edoc = JsonDocument.Parse(envResp.Body);
+                                if (edoc.RootElement.ValueKind == JsonValueKind.Array)
+                                {
+                                    foreach (var evEntry in edoc.RootElement.EnumerateArray())
+                                    {
+                                        var ev = evEntry.TryGetProperty("envVar", out var evProp) ? evProp : evEntry;
+                                        envVars.Add(new
+                                        {
+                                            key = GetStr(ev, "key"),
+                                            value = GetStr(ev, "value")
+                                        });
+                                        totalEnvCount++;
+                                    }
+                                }
+                            }
+                        }
+
+                        services.Add(new
+                        {
+                            id = sid,
+                            name = sname,
+                            type = stype,
+                            url,
+                            repo,
+                            branch,
+                            region,
+                            plan,
+                            status = suspended.Equals("suspended", StringComparison.OrdinalIgnoreCase) ? "Suspended" : "Active",
+                            updatedAt,
+                            envVars
+                        });
+                    }
+                }
+            }
+
+            // Fetch PostgreSQL Databases + Connection Strings/Passwords
+            var databases = new List<object>();
+            var pgJson = await RenderGetAsync("https://api.render.com/v1/postgres?limit=25", renderApiKey, ct);
+            if (pgJson.Ok)
+            {
+                using var pdoc = JsonDocument.Parse(pgJson.Body);
+                if (pdoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in pdoc.RootElement.EnumerateArray())
+                    {
+                        var pg = entry.TryGetProperty("postgres", out var pProp) ? pProp : entry;
+                        string pid = GetStr(pg, "id");
+                        string pname = GetStr(pg, "name");
+                        string region = GetStr(pg, "region");
+                        string plan = GetStr(pg, "plan");
+                        string version = GetStr(pg, "version");
+                        string status = GetStr(pg, "status");
+                        string expiresAt = GetStr(pg, "expiresAt");
+                        string dbName = GetStr(pg, "databaseName");
+                        string dbUser = GetStr(pg, "databaseUser");
+
+                        string internalUrl = "";
+                        string externalUrl = "";
+                        string psqlCmd = "";
+                        string host = "";
+                        string port = "5432";
+                        string password = "";
+
+                        if (!string.IsNullOrEmpty(pid))
+                        {
+                            var ciResp = await RenderGetAsync($"https://api.render.com/v1/postgres/{Uri.EscapeDataString(pid)}/connection-info", renderApiKey, ct);
+                            if (ciResp.Ok)
+                            {
+                                using var cidoc = JsonDocument.Parse(ciResp.Body);
+                                internalUrl = GetStr(cidoc.RootElement, "internalConnectionString");
+                                externalUrl = GetStr(cidoc.RootElement, "externalConnectionString");
+                                psqlCmd = GetStr(cidoc.RootElement, "psqlCommand");
+
+                                var parseSource = !string.IsNullOrEmpty(externalUrl) ? externalUrl : internalUrl;
+                                if (Uri.TryCreate(parseSource, UriKind.Absolute, out var u))
+                                {
+                                    host = u.Host;
+                                    port = u.Port > 0 ? u.Port.ToString() : "5432";
+                                    if (string.IsNullOrEmpty(dbName)) dbName = u.AbsolutePath.TrimStart('/');
+                                    var ui = u.UserInfo.Split(':');
+                                    if (ui.Length > 0 && string.IsNullOrEmpty(dbUser)) dbUser = Uri.UnescapeDataString(ui[0]);
+                                    if (ui.Length > 1) password = Uri.UnescapeDataString(ui[1]);
+                                }
+                            }
+                        }
+
+                        databases.Add(new
+                        {
+                            id = pid,
+                            name = pname,
+                            region,
+                            plan,
+                            version,
+                            status,
+                            expiresAt,
+                            databaseName = dbName,
+                            databaseUser = dbUser,
+                            host,
+                            port,
+                            password,
+                            internalConnectionString = internalUrl,
+                            externalConnectionString = externalUrl,
+                            psqlCommand = psqlCmd
+                        });
+                    }
+                }
+            }
+
+            sw.Stop();
+            await using (var conn = new SqliteConnection(connStr))
+            {
+                await conn.OpenAsync(ct);
+                // Log ONLY counts (NEVER secret values or API keys)
+                await AddLogAsync(conn, targetId, label, "RenderInspect", "Success", 200, sw.ElapsedMilliseconds,
+                    $"Inspected {services.Count} service(s), {databases.Count} Postgres DB(s), {totalEnvCount} env var(s).", ct);
+            }
+
+            return Results.Ok(new
+            {
+                success = true,
+                label,
+                durationMs = sw.ElapsedMilliseconds,
+                serviceCount = services.Count,
+                databaseCount = databases.Count,
+                envVarCount = totalEnvCount,
+                services,
+                databases
+            });
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return Results.Json(new { success = false, error = ex.Message }, statusCode: 502);
+        }
+    }
+
+    private static async Task<(bool Ok, int StatusCode, string Body, string Error)> RenderGetAsync(string url, string apiKey, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        using var resp = await _http.SendAsync(req, ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (resp.IsSuccessStatusCode) return (true, (int)resp.StatusCode, body, "");
+        string err = body.Length > 240 ? body[..240] : body;
+        return (false, (int)resp.StatusCode, "", err);
+    }
+
+    private static string GetStr(JsonElement el, string prop)
+    {
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(prop, out var v)) return "";
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString() ?? "",
+            JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => v.GetRawText(),
+            _ => ""
+        };
     }
 
     private sealed record TargetRaw(

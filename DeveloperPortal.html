@@ -714,11 +714,21 @@
                 Configure target server profiles (new Render account, VPS, Railway, Coolify) with AES-256-GCM encrypted Deploy Hooks / Render API keys. Use your same <strong>Developer Password</strong> (<code>DEVELOPER_MASTER_PASSWORD</code>) to unlock, trigger auto-deploy, run health probes, and generate migration / GitHub Actions scripts.
             </p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-                <input type="password" id="deployDevPwd" class="modal-input" placeholder="Developer Password" style="width:220px; margin:0; padding:8px 10px;">
-                <button type="button" onclick="loadDeployTargets()" style="background:#7C3AED; color:white; padding:8px 14px; border-radius:8px; border:none; font-weight:700; cursor:pointer;">🔓 Unlock &amp; Load</button>
-                <button type="button" onclick="resetDeployForm()" style="background:#334155; color:white; padding:8px 12px; border-radius:8px; border:none; font-weight:600; cursor:pointer;">➕ New Target</button>
-                <button type="button" onclick="loadDeployLogs()" style="background:#1E293B; border:1px solid #334155; color:#CBD5E1; padding:8px 12px; border-radius:8px; font-weight:600; cursor:pointer;">📋 Deploy Logs</button>
-                <button type="button" onclick="exportDeployTargetsJson()" style="background:#0F172A; border:1px solid #38BDF8; color:#38BDF8; padding:8px 12px; border-radius:8px; font-weight:600; cursor:pointer;">💾 Export JSON</button>
+                <input type="password" id="deployDevPwd" class="modal-input" placeholder="Developer Password" style="width:200px; margin:0; padding:8px 10px;">
+                <button type="button" onclick="loadDeployTargets()" style="background:#7C3AED; color:white; padding:8px 12px; border-radius:8px; border:none; font-weight:700; cursor:pointer;">🔓 Unlock &amp; Load</button>
+                <button type="button" onclick="resetDeployForm()" style="background:#334155; color:white; padding:8px 10px; border-radius:8px; border:none; font-weight:600; cursor:pointer;">➕ New Target</button>
+                <button type="button" onclick="loadDeployLogs()" style="background:#1E293B; border:1px solid #334155; color:#CBD5E1; padding:8px 10px; border-radius:8px; font-weight:600; cursor:pointer;">📋 Logs</button>
+                <button type="button" onclick="exportDeployTargetsJson()" style="background:#0F172A; border:1px solid #38BDF8; color:#38BDF8; padding:8px 10px; border-radius:8px; font-weight:600; cursor:pointer;">💾 Export JSON</button>
+            </div>
+            <!-- Quick Render Account Inspector (Old / New Render Account) -->
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; background:#0F172A; border:1px solid #4F46E5; border-radius:8px; padding:7px 10px;">
+                <strong style="font-size:11.5px; color:#A78BFA;">🔍 Inspect Render Account:</strong>
+                <select id="inspectAccountLabel" class="modal-input" style="width:155px; margin:0; padding:5px 8px; font-size:11.5px;">
+                    <option value="Old Render Account">Old Render Account</option>
+                    <option value="New Render Account">New Render Account</option>
+                </select>
+                <input type="password" id="inspectRenderApiKey" class="modal-input" placeholder="Paste Render API Key (rnd_...) — not stored" style="flex:1; min-width:220px; margin:0; padding:5px 9px; font-size:11.5px;">
+                <button type="button" onclick="inspectCustomRenderAccount()" style="background:#4F46E5; color:white; border:none; border-radius:6px; padding:6px 12px; font-size:11.5px; font-weight:700; cursor:pointer;">👁️ Show Services, DB &amp; Env</button>
             </div>
             <div id="deployStatusMsg" style="font-size:12.5px; margin-bottom:8px; color:#38BDF8;"></div>
 
@@ -1821,6 +1831,10 @@
             document.getElementById('deployDevPwd').value = '';
             document.getElementById('dtRenderKey').value = '';
             document.getElementById('dtHookUrl').value = '';
+            document.getElementById('inspectRenderApiKey').value = '';
+            document.getElementById('pgRestoreTargetUrl').value = '';
+            document.getElementById('deployOutputBox').innerHTML = '<div style="color:#64748B;">Cleared. Unlock again to view secrets or run actions.</div>';
+            window._secretRegistry = {};
         }
 
         function getDeployPwd() {
@@ -1891,6 +1905,7 @@
                         <div style="font-size:11px; color:#94A3B8; margin:3px 0;">${escapeHtml(t.targetApiUrl || '(no API URL)')} • ${escapeHtml(t.gitRepo)}@${escapeHtml(t.gitBranch)}</div>
                         <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:5px;">
                             <button onclick="triggerAutoDeploy(${t.id})" style="background:#7C3AED;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🚀 Deploy</button>
+                            ${t.hasRenderApiKey ? `<button onclick="inspectSavedRenderTarget(${t.id})" style="background:#4F46E5;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🔍 Inspect</button>` : ''}
                             <button onclick="checkTargetHealth(${t.id})" style="background:#0284C7;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🩺 Health</button>
                             <button onclick="loadMigrationScripts(${t.id})" style="background:#059669;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">📜 Scripts</button>
                             <button onclick="editDeployTarget(${t.id})" style="background:#334155;color:white;border:none;border-radius:5px;padding:4px 8px;font-size:11px;cursor:pointer;">Edit</button>
@@ -2041,6 +2056,134 @@
             a.download = 'korbian-deploy-targets-no-secrets.json';
             a.click();
             setDeployStatus('Exported target profiles JSON (secrets excluded).', '#34D399');
+        }
+
+        // Render Account Inspector (Web Services + PostgreSQL URL/Password + Env Vars — masked by default)
+        window._secretRegistry = {};
+        window._secretSeq = 0;
+
+        function registerSecret(val) {
+            const id = 'sec_' + (++window._secretSeq);
+            window._secretRegistry[id] = val || '';
+            return id;
+        }
+
+        function toggleSecretRow(id) {
+            const span = document.getElementById('val_' + id);
+            const btn = document.getElementById('btn_' + id);
+            if (!span || !btn) return;
+            const showing = span.dataset.shown === '1';
+            if (showing) {
+                span.innerText = '••••••••••';
+                span.dataset.shown = '0';
+                btn.innerText = '👁️';
+            } else {
+                span.innerText = window._secretRegistry[id] || '';
+                span.dataset.shown = '1';
+                btn.innerText = '🙈';
+            }
+        }
+
+        function copySecretById(id) {
+            const v = window._secretRegistry[id] || '';
+            if (!v) return;
+            navigator.clipboard.writeText(v);
+            setDeployStatus('Copied value to clipboard.', '#34D399');
+        }
+
+        function renderSecretField(label, val, mono = true) {
+            if (!val) return `<div style="font-size:10.5px; color:#64748B;">${escapeHtml(label)}: <em>(empty)</em></div>`;
+            const sid = registerSecret(val);
+            return `<div style="display:flex; align-items:center; gap:6px; padding:2px 0; font-size:10.5px; flex-wrap:wrap;">
+                <span style="color:#94A3B8; min-width:110px;">${escapeHtml(label)}:</span>
+                <code id="val_${sid}" data-shown="0" style="${mono ? 'font-family:monospace;' : ''} color:#FBBF24; word-break:break-all; flex:1;">••••••••••</code>
+                <button id="btn_${sid}" type="button" onclick="toggleSecretRow('${sid}')" title="Show/Hide" style="background:#1E293B;color:white;border:1px solid #334155;border-radius:4px;padding:1px 6px;font-size:10px;cursor:pointer;">👁️</button>
+                <button type="button" onclick="copySecretById('${sid}')" title="Copy" style="background:#334155;color:white;border:none;border-radius:4px;padding:2px 6px;font-size:10px;cursor:pointer;">Copy</button>
+            </div>`;
+        }
+
+        function renderInspectionResult(data) {
+            window._secretRegistry = {};
+            const out = document.getElementById('deployOutputBox');
+            let html = `<div style="font-weight:800; color:#A78BFA; margin-bottom:6px;">${escapeHtml(data.label)} — ${data.serviceCount} Service(s), ${data.databaseCount} Postgres DB(s), ${data.envVarCount} Env Var(s) (${data.durationMs}ms)</div>`;
+
+            // PostgreSQL Databases
+            html += `<div style="color:#34D399; font-weight:700; margin:6px 0 4px 0;">🗄️ PostgreSQL Databases &amp; Connection Strings</div>`;
+            if (!data.databases || data.databases.length === 0) {
+                html += `<div style="color:#94A3B8; font-size:11px; margin-bottom:6px;">No PostgreSQL databases found in this account.</div>`;
+            } else {
+                for (const db of data.databases) {
+                    html += `<div style="background:#020617; border:1px solid #1E293B; border-radius:8px; padding:8px; margin-bottom:6px;">
+                        <div style="font-weight:700; color:#F8FAFC;">${escapeHtml(db.name)} <span style="font-size:10px; color:#38BDF8;">(${escapeHtml(db.id)} • PG ${escapeHtml(db.version)} • ${escapeHtml(db.region)} • ${escapeHtml(db.plan)} • ${escapeHtml(db.status)})</span></div>
+                        <div style="font-size:10.5px; color:#94A3B8; margin:2px 0 4px 0;">Host: <code>${escapeHtml(db.host)}:${escapeHtml(db.port)}</code> • DB: <code>${escapeHtml(db.databaseName)}</code> • User: <code>${escapeHtml(db.databaseUser)}</code>${db.expiresAt ? ` • Expires: ${escapeHtml(db.expiresAt)}` : ''}</div>
+                        ${renderSecretField('DB Password', db.password)}
+                        ${renderSecretField('Internal URL', db.internalConnectionString)}
+                        ${renderSecretField('External URL', db.externalConnectionString)}
+                        ${renderSecretField('psql Command', db.psqlCommand)}
+                    </div>`;
+                }
+            }
+
+            // Web Services + Env Vars
+            html += `<div style="color:#38BDF8; font-weight:700; margin:8px 0 4px 0;">🌐 Web Services &amp; Environment Variables</div>`;
+            if (!data.services || data.services.length === 0) {
+                html += `<div style="color:#94A3B8; font-size:11px;">No web services found in this account.</div>`;
+            } else {
+                for (const s of data.services) {
+                    const envDotNet = (s.envVars || []).map(e => `${e.key}=${e.value}`).join('\n');
+                    const envBundleId = registerSecret(envDotNet);
+                    html += `<div style="background:#020617; border:1px solid #1E293B; border-radius:8px; padding:8px; margin-bottom:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+                            <div><strong style="color:#F8FAFC;">${escapeHtml(s.name)}</strong> <span style="font-size:10px; color:#A78BFA;">(${escapeHtml(s.id)} • ${escapeHtml(s.region)} • ${escapeHtml(s.plan)} • ${escapeHtml(s.status)})</span></div>
+                            ${s.envVars && s.envVars.length > 0 ? `<button type="button" onclick="copySecretById('${envBundleId}')" style="background:#059669;color:white;border:none;border-radius:4px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;">📋 Copy All .env (${s.envVars.length})</button>` : ''}
+                        </div>
+                        <div style="font-size:10.5px; color:#94A3B8; margin:2px 0 5px 0;">URL: <a href="${escapeHtml(s.url)}" target="_blank" style="color:#38BDF8;">${escapeHtml(s.url || '-')}</a> • Repo: <code>${escapeHtml(s.repo)}@${escapeHtml(s.branch)}</code></div>
+                        ${(s.envVars || []).map(ev => renderSecretField(ev.key, ev.value)).join('') || '<div style="font-size:10.5px;color:#64748B;">No environment variables configured.</div>'}
+                    </div>`;
+                }
+            }
+            out.innerHTML = html;
+        }
+
+        async function inspectSavedRenderTarget(id) {
+            const pwd = getDeployPwd();
+            if (!pwd) { setDeployStatus('Enter Developer Password first.', '#F87171'); return; }
+            setDeployStatus('Fetching Render Web Services, PostgreSQL URLs & Environment Variables...', '#A78BFA');
+            try {
+                const res = await fetch(`/api/deploy/targets/${id}/render-inspect`, {
+                    method: 'POST',
+                    headers: { 'X-Developer-Password': pwd }
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setDeployStatus(data.error || 'Inspect failed.', '#F87171'); return; }
+                renderInspectionResult(data);
+                setDeployStatus(`Inspected '${data.label}' (${data.serviceCount} services, ${data.databaseCount} DBs). Values masked by default.`, '#34D399');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function inspectCustomRenderAccount() {
+            const pwd = getDeployPwd();
+            const rkey = document.getElementById('inspectRenderApiKey').value.trim();
+            const label = document.getElementById('inspectAccountLabel').value;
+            if (!pwd) { setDeployStatus('Enter Developer Password first.', '#F87171'); return; }
+            if (!rkey) { setDeployStatus('Paste the Render API Key (rnd_...) to inspect.', '#FBBF24'); return; }
+            setDeployStatus(`Inspecting ${label}...`, '#A78BFA');
+            try {
+                const res = await fetch('/api/deploy/render-inspect-custom', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Developer-Password': pwd },
+                    body: JSON.stringify({ renderApiKey: rkey, label })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setDeployStatus(data.error || 'Inspect failed.', '#F87171'); return; }
+                document.getElementById('inspectRenderApiKey').value = '';
+                renderInspectionResult(data);
+                setDeployStatus(`Inspected ${label} (${data.serviceCount} services, ${data.databaseCount} DBs). Key cleared from input.`, '#34D399');
+            } catch (err) {
+                setDeployStatus('Error: ' + err.message, '#F87171');
+            }
         }
 
         // PostgreSQL Backup & Restore (via api.abhishekmahant.in)
