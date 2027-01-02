@@ -503,6 +503,33 @@ public static class DeploymentCiCdEndpoints
                 6. Monitor 24-48h before shutting down old Render instance.
                 """;
 
+            if (string.Equals(target.Provider, "MonsterASP", StringComparison.OrdinalIgnoreCase))
+            {
+                dnsCutover = $"""
+                    MonsterASP.NET Deployment & DB Guide ({target.Name}):
+                    1. Publish ASP.NET Core 10 app locally:
+                       dotnet publish "D:\AspNetPostgres\MyApi\MyApi.csproj" -c Release -o publish
+                    2. Upload publish\* via SFTP (Port 22, NOT FTP 21) to \wwwroot on your MonsterASP server (e.g. siteXXXXX.siteasp.net).
+                    3. MonsterASP PostgreSQL connection string format (INTERNAL ONLY - works only from MonsterASP-hosted site):
+                       Server={dbHost};Port=5432;Database=dbXXXXX;User Id=dbXXXXX;Password=YOUR_PASSWORD;
+                    4. Database Restore on MonsterASP:
+                       - Download .SQL backup from "PostgreSQL Backup & Restore" above.
+                       - Import it in MonsterASP PostgreSQL WebAdmin (since dbXXXXX.databaseasp.net is internal-only).
+                       - OR upload the .JSON backup through POST {apiUrl}/api/db-backup/restore after the API is live on MonsterASP.
+                    5. Environment vars (web.config <environmentVariables> or MonsterASP panel):
+                       DatabaseProvider=Postgres, ConnectionStrings__DefaultConnection, DEVELOPER_MASTER_PASSWORD (same value!).
+                    6. Cloudflare DNS: Point api.abhishekmahant.in CNAME -> yoursite.runasp.net
+                    """;
+
+                pgPowerShell = $"""
+                    # MonsterASP.NET SFTP Publish (Port 22 - Python paramiko or WinSCP)
+                    dotnet publish "D:\AspNetPostgres\MyApi\MyApi.csproj" -c Release -o .\publish_monsterasp
+                    # Then upload .\publish_monsterasp\* -> \wwwroot on siteXXXXX.siteasp.net (SFTP Port 22)
+                    # Note: dbXXXXX.databaseasp.net is internal-only; use the built-in .SQL / .JSON Backup buttons above!
+                    Invoke-RestMethod "{apiUrl}{target.HealthCheckPath}"
+                    """;
+            }
+
             return Results.Ok(new
             {
                 success = true,

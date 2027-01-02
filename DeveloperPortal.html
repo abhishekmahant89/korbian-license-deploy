@@ -736,6 +736,7 @@
                             <label style="font-size:11px; color:#94A3B8;">Provider</label>
                             <select id="dtProvider" class="modal-input" style="margin:2px 0 6px 0; padding:7px 9px; font-size:12px;">
                                 <option value="Render">Render</option>
+                                <option value="MonsterASP">MonsterASP.NET (SFTP / WebFTP)</option>
                                 <option value="Webhook">Webhook (Railway/Coolify)</option>
                                 <option value="DockerVPS">Docker / Custom VPS</option>
                                 <option value="GitHubActions">GitHub Actions</option>
@@ -793,6 +794,27 @@
                         <div style="color:#64748B;">Select a target and click <strong>Trigger Deploy</strong>, <strong>Health Check</strong>, or <strong>Migration Scripts</strong>.</div>
                     </div>
                 </div>
+            </div>
+
+            <!-- PostgreSQL Backup & Restore Bar -->
+            <div style="margin-top:10px; background:#0F172A; border:1px solid #0EA5E9; border-radius:10px; padding:10px 12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                    <strong style="color:#38BDF8; font-size:12.5px;">🗄️ PostgreSQL Backup &amp; Restore (Live <code>hotel_sync</code> via <code>api.abhishekmahant.in</code>)</strong>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" onclick="loadPgTables()" style="background:#1E293B; border:1px solid #38BDF8; color:#38BDF8; border-radius:6px; padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">📊 View Tables</button>
+                        <button type="button" onclick="downloadPgBackup('json')" style="background:#0284C7; color:white; border:none; border-radius:6px; padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">⬇️ Backup (.JSON)</button>
+                        <button type="button" onclick="downloadPgBackup('sql')" style="background:#059669; color:white; border:none; border-radius:6px; padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">⬇️ Backup (.SQL for MonsterASP/pgAdmin)</button>
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <input type="file" id="pgRestoreFile" accept=".json" style="font-size:11px; color:#CBD5E1; max-width:220px;">
+                    <input type="password" id="pgRestoreTargetUrl" class="modal-input" placeholder="Optional: New Postgres URL to restore into (blank = current DB)" style="flex:1; min-width:240px; margin:0; padding:6px 9px; font-size:11.5px;">
+                    <label style="font-size:11px; color:#FBBF24; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                        <input type="checkbox" id="pgRestoreTruncate"> Clear target tables first
+                    </label>
+                    <button type="button" onclick="restorePgBackup()" style="background:#D97706; color:white; border:none; border-radius:6px; padding:6px 12px; font-size:11.5px; font-weight:700; cursor:pointer;">⬆️ Restore (.JSON)</button>
+                </div>
+                <div id="pgBackupStatus" style="font-size:11.5px; margin-top:6px; color:#94A3B8;">Uses your same Developer Password above. <code>MasterCredentialEscrow</code> stays AES-256-GCM encrypted in backups.</div>
             </div>
 
             <div style="display:flex; justify-content:flex-end; margin-top:10px;">
@@ -2019,6 +2041,103 @@
             a.download = 'korbian-deploy-targets-no-secrets.json';
             a.click();
             setDeployStatus('Exported target profiles JSON (secrets excluded).', '#34D399');
+        }
+
+        // PostgreSQL Backup & Restore (via api.abhishekmahant.in)
+        function setPgStatus(msg, color = '#94A3B8') {
+            const el = document.getElementById('pgBackupStatus');
+            el.style.color = color;
+            el.innerText = msg;
+        }
+
+        async function loadPgTables() {
+            const pwd = getDeployPwd();
+            if (!pwd) { setPgStatus('Enter Developer Password above first.', '#F87171'); return; }
+            setPgStatus('Loading live PostgreSQL tables...', '#38BDF8');
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const res = await fetch(`${MASTER_RECOVERY_API_BASE}/api/db-backup/tables`, { headers: { 'X-Developer-Password': pwd } });
+                const data = await res.json();
+                if (!res.ok || !data.success) { setPgStatus(data.error || 'Failed to load tables.', '#F87171'); return; }
+                out.innerHTML = `<div style="font-weight:700; color:#38BDF8; margin-bottom:6px;">Database: ${escapeHtml(data.database)} — ${data.tableCount} tables, ${data.totalRows} rows</div>` +
+                    `<div style="display:grid; grid-template-columns:1fr auto; gap:2px 12px; font-size:11px;">` +
+                    (data.tables || []).map(t => `<span style="color:#CBD5E1;">${escapeHtml(t.schema)}.${escapeHtml(t.table)}</span><strong style="color:#34D399;">${t.rows}</strong>`).join('') +
+                    `</div>`;
+                setPgStatus(`Loaded ${data.tableCount} tables (${data.totalRows} total rows).`, '#34D399');
+            } catch (err) {
+                setPgStatus('Error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function downloadPgBackup(format) {
+            const pwd = getDeployPwd();
+            if (!pwd) { setPgStatus('Enter Developer Password above first.', '#F87171'); return; }
+            setPgStatus(`Generating full PostgreSQL .${format.toUpperCase()} backup...`, '#38BDF8');
+            try {
+                const res = await fetch(`${MASTER_RECOVERY_API_BASE}/api/db-backup/download?format=${encodeURIComponent(format)}`, {
+                    headers: { 'X-Developer-Password': pwd }
+                });
+                if (!res.ok) {
+                    const txt = await res.text();
+                    setPgStatus(`Backup failed (HTTP ${res.status}): ${txt}`, '#F87171');
+                    return;
+                }
+                const blob = await res.blob();
+                const cd = res.headers.get('content-disposition') || '';
+                const m = cd.match(/filename="?([^";]+)"?/i);
+                const fname = m ? m[1] : `hotel_sync_backup.${format}`;
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = fname;
+                a.click();
+                setPgStatus(`Downloaded ${fname} (${(blob.size / 1024).toFixed(1)} KB).`, '#34D399');
+            } catch (err) {
+                setPgStatus('Backup error: ' + err.message, '#F87171');
+            }
+        }
+
+        async function restorePgBackup() {
+            const pwd = getDeployPwd();
+            if (!pwd) { setPgStatus('Enter Developer Password above first.', '#F87171'); return; }
+            const fileInput = document.getElementById('pgRestoreFile');
+            if (!fileInput.files || fileInput.files.length === 0) {
+                setPgStatus('Select a .JSON backup file first.', '#FBBF24');
+                return;
+            }
+            const targetUrl = document.getElementById('pgRestoreTargetUrl').value.trim();
+            const truncate = document.getElementById('pgRestoreTruncate').checked;
+            const targetDesc = targetUrl ? 'the NEW target PostgreSQL database' : 'the CURRENT live Render PostgreSQL database';
+            const warn = truncate ? `\n\nWARNING: "Clear target tables first" is CHECKED — existing rows will be TRUNCATED!` : '';
+            if (!confirm(`Restore '${fileInput.files[0].name}' into ${targetDesc}?${warn}`)) return;
+
+            setPgStatus('Reading backup file and running atomic PostgreSQL restore...', '#FBBF24');
+            const out = document.getElementById('deployOutputBox');
+            try {
+                const rawText = await fileInput.files[0].text();
+                const backupObj = JSON.parse(rawText);
+                const res = await fetch(`${MASTER_RECOVERY_API_BASE}/api/db-backup/restore`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Developer-Password': pwd },
+                    body: JSON.stringify({
+                        backup: backupObj,
+                        truncateBeforeRestore: truncate,
+                        targetDatabaseUrl: targetUrl || null
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    setPgStatus(data.error || `Restore failed (HTTP ${res.status})`, '#F87171');
+                    return;
+                }
+                document.getElementById('pgRestoreTargetUrl').value = '';
+                out.innerHTML = `<div style="font-weight:700; color:#34D399; margin-bottom:6px;">Restore Complete (${escapeHtml(data.target)} DB: ${escapeHtml(data.database)}) — ${data.totalInserted} row(s) inserted</div>` +
+                    (data.tables || []).map(t => `<div style="font-size:11px; border-bottom:1px solid #1E293B; padding:3px 0;">
+                        <strong>${escapeHtml(t.schema)}.${escapeHtml(t.table)}</strong>: ${t.skipped ? `<span style="color:#FBBF24;">Skipped (${escapeHtml(t.reason)})</span>` : `<span style="color:#34D399;">${t.inserted} inserted</span>`}
+                    </div>`).join('');
+                setPgStatus(`Restore succeeded! ${data.totalInserted} row(s) restored into ${data.database}.`, '#34D399');
+            } catch (err) {
+                setPgStatus('Restore error: ' + err.message, '#F87171');
+            }
         }
 
         const MASTER_RECOVERY_API_BASE = 'https://api.abhishekmahant.in';
