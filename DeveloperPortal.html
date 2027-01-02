@@ -241,6 +241,9 @@
             <div id="pwaInstalledBadge" style="display: none; background: rgba(16, 185, 129, 0.15); border: 1px solid #10B981; color: #34D399; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 12px; align-items: center; gap: 6px;">
                 ✨ Installed App
             </div>
+            <button onclick="openSdkModal()" style="background: linear-gradient(135deg, #0EA5E9, #0284C7); border: 1px solid #38BDF8; color: white; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+                🔌 Integrate SDK
+            </button>
             <button onclick="openDeployModal()" style="background: linear-gradient(135deg, #7C3AED, #4F46E5); border: 1px solid #A78BFA; color: white; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
                 🚀 Deploy / CI-CD
             </button>
@@ -829,6 +832,56 @@
 
             <div style="display:flex; justify-content:flex-end; margin-top:10px;">
                 <button class="btn-cancel" onclick="closeDeployModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 1-Click SDK / Project Integration Generator Modal -->
+    <div id="sdkIntegrateModal" class="modal-overlay">
+        <div class="modal" style="width: 980px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <h3 style="font-size:18px; color:#38BDF8; margin:0;">🔌 1-Click Software Integration Kit (Drop-In SDK)</h3>
+                <button onclick="closeSdkModal()" style="background:transparent;border:none;color:#94A3B8;font-size:18px;cursor:pointer;">✕</button>
+            </div>
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+                Enter your new software details below and download or copy a ready-to-drop client file wired to <code>https://license.abhishekmahant.in</code> (heartbeat, live tracking, offline fallback, error/sync logs, &amp; exit cleanup).
+            </p>
+            <div style="display:grid; grid-template-columns:1.2fr 0.8fr 0.7fr 1.1fr; gap:8px; margin-bottom:10px;">
+                <div>
+                    <label style="font-size:11px; color:#94A3B8;">Software / App Name</label>
+                    <input type="text" id="sdkAppName" class="modal-input" value="My Client Software" oninput="renderSdkPreview()" style="margin:2px 0 0 0; padding:7px 9px; font-size:12px;">
+                </div>
+                <div>
+                    <label style="font-size:11px; color:#94A3B8;">Machine ID Prefix</label>
+                    <input type="text" id="sdkPrefix" class="modal-input" value="MPOS" oninput="renderSdkPreview()" style="margin:2px 0 0 0; padding:7px 9px; font-size:12px;">
+                </div>
+                <div>
+                    <label style="font-size:11px; color:#94A3B8;">Version</label>
+                    <input type="text" id="sdkVersion" class="modal-input" value="1.0.0" oninput="renderSdkPreview()" style="margin:2px 0 0 0; padding:7px 9px; font-size:12px;">
+                </div>
+                <div>
+                    <label style="font-size:11px; color:#94A3B8;">Platform / Language</label>
+                    <select id="sdkLang" class="modal-input" onchange="renderSdkPreview()" style="margin:2px 0 0 0; padding:7px 9px; font-size:12px;">
+                        <option value="csharp">C# / .NET (WPF / WinForms / Console)</option>
+                        <option value="python">Python (Stdlib — No pip install)</option>
+                        <option value="nodejs">Node.js / Electron / JS</option>
+                        <option value="powershell">PowerShell Live Test (1-line)</option>
+                        <option value="aiprompt">AI Agent 1-Click Prompt</option>
+                    </select>
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
+                <button type="button" onclick="copySdkCode()" style="background:#0284C7; color:white; border:none; border-radius:7px; padding:7px 14px; font-size:12px; font-weight:700; cursor:pointer;">📋 Copy Code</button>
+                <button type="button" onclick="downloadSdkFile()" style="background:#10B981; color:#052E16; border:none; border-radius:7px; padding:7px 14px; font-size:12px; font-weight:800; cursor:pointer;">⬇️ Download Drop-In File</button>
+                <label style="font-size:11.5px; color:#CBD5E1; display:flex; align-items:center; gap:5px; margin-left:6px; cursor:pointer;">
+                    <input type="checkbox" id="sdkIncludeRecovery" checked onchange="renderSdkPreview()"> Include Master Recovery helper URL
+                </label>
+                <span id="sdkStatusMsg" style="font-size:12px; color:#34D399; margin-left:auto;"></span>
+            </div>
+            <pre id="sdkCodePreview" style="flex:1; overflow:auto; background:#020617; border:1px solid #1E293B; border-radius:8px; padding:12px; font-size:11.5px; color:#E2E8F0; white-space:pre; min-height:280px; max-height:54vh; font-family:Consolas,monospace;"></pre>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+                <span style="font-size:11px; color:#64748B;">Tip: For existing projects, select <strong>AI Agent 1-Click Prompt</strong>, click Copy, and paste it in your coding agent.</span>
+                <button class="btn-cancel" onclick="closeSdkModal()">Close</button>
             </div>
         </div>
     </div>
@@ -1817,6 +1870,373 @@
                 }, 800);
             }
         });
+
+        // 1-Click SDK / Integration Kit Generator
+        function openSdkModal() {
+            document.getElementById('sdkIntegrateModal').style.display = 'flex';
+            document.getElementById('sdkStatusMsg').innerText = '';
+            renderSdkPreview();
+        }
+
+        function closeSdkModal() {
+            document.getElementById('sdkIntegrateModal').style.display = 'none';
+        }
+
+        function buildSdkPayload() {
+            const appName = (document.getElementById('sdkAppName').value || 'My Client Software').trim();
+            const prefix = (document.getElementById('sdkPrefix').value || 'MPOS').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MPOS';
+            const version = (document.getElementById('sdkVersion').value || '1.0.0').trim();
+            const lang = document.getElementById('sdkLang').value;
+            const incRec = document.getElementById('sdkIncludeRecovery').checked;
+            const hubUrl = window.location.origin;
+            const apiUrl = 'https://api.abhishekmahant.in';
+            const safeFolder = appName.replace(/[^a-zA-Z0-9]/g, '') || 'ClientApp';
+
+            if (lang === 'csharp') {
+                return {
+                    filename: 'LicenseClient.cs',
+                    code: `// Drop-in License Hub Client for ${appName}
+// Server: ${hubUrl}
+// Usage in App startup:
+//   var ok = await LicenseClient.Instance.VerifyAsync("startup");
+//   if (!ok) { /* Show lock screen with LicenseClient.Instance.DeveloperMessage */ return; }
+//   LicenseClient.Instance.StartHeartbeat(TimeSpan.FromMinutes(2));
+// Usage on App exit:
+//   await LicenseClient.Instance.NotifyExitAsync();
+
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+public sealed class LicenseClient
+{
+    public static LicenseClient Instance { get; } = new();
+
+    private const string HubUrl = "${hubUrl}";
+    private const string AppName = "${appName.replace(/"/g, '')}";
+    private const string AppVersion = "${version.replace(/"/g, '')}";
+    private const string IdPrefix = "${prefix}";${incRec ? `\n    public const string MasterRecoverySyncUrl = "${apiUrl}/api/master-recovery/sync";` : ''}
+
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private readonly string _sessionId = Guid.NewGuid().ToString("N");
+    private readonly string _cachePath;
+    private Timer? _timer;
+
+    public string MachineId { get; }
+    public string Status { get; private set; } = "Trial";
+    public bool IsAllowed { get; private set; } = true;
+    public int TrialDaysRemaining { get; private set; } = 15;
+    public DateTime? TrialExpiresAt { get; private set; }
+    public string DeveloperMessage { get; private set; } = "";
+    private DateTime _lastKnownUtc = DateTime.UtcNow;
+
+    private LicenseClient()
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "${safeFolder}");
+        Directory.CreateDirectory(dir);
+        _cachePath = Path.Combine(dir, "license.dat");
+        MachineId = BuildMachineId();
+        LoadCache();
+    }
+
+    private static string BuildMachineId()
+    {
+        var raw = $"{Environment.MachineName}|{Environment.ProcessorCount}|{Environment.UserName}";
+        var hex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+        return $"{IdPrefix}-{hex[..4]}-{hex.Substring(4, 4)}-{hex.Substring(8, 4)}-{hex.Substring(12, 4)}";
+    }
+
+    public async Task<bool> VerifyAsync(string action = "heartbeat", string clientName = "", string phone = "")
+    {
+        try
+        {
+            var payload = new
+            {
+                machineId = MachineId,
+                restaurantName = AppName,
+                clientName = string.IsNullOrWhiteSpace(clientName) ? Environment.UserName : clientName,
+                phoneNumber = phone,
+                clientVersion = AppVersion,
+                sessionId = _sessionId,
+                processId = Environment.ProcessId,
+                appName = AppName,
+                appPath = Environment.ProcessPath ?? AppContext.BaseDirectory,
+                action
+            };
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await _http.PostAsync($"{HubUrl}/api/license/verify", content);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var r = doc.RootElement;
+                Status = r.TryGetProperty("status", out var s) ? (s.GetString() ?? "Trial") : "Trial";
+                IsAllowed = !r.TryGetProperty("isAllowed", out var a) || a.GetBoolean();
+                TrialDaysRemaining = r.TryGetProperty("trialDaysRemaining", out var td) ? td.GetInt32() : 15;
+                if (r.TryGetProperty("trialExpiresAt", out var te) && te.ValueKind == JsonValueKind.String && DateTime.TryParse(te.GetString(), out var exp))
+                    TrialExpiresAt = exp;
+                DeveloperMessage = r.TryGetProperty("developerMessage", out var dm) ? (dm.GetString() ?? "") : "";
+                _lastKnownUtc = DateTime.UtcNow;
+                SaveCache();
+                return IsAllowed;
+            }
+        }
+        catch { }
+
+        // Offline fallback with clock rollback guard
+        var now = DateTime.UtcNow;
+        if (now < _lastKnownUtc.AddMinutes(-10)) { IsAllowed = false; DeveloperMessage = "System clock rollback detected."; return false; }
+        _lastKnownUtc = now;
+        if (Status == "Active") { IsAllowed = true; return true; }
+        if (Status == "Suspended" || (TrialExpiresAt.HasValue && now > TrialExpiresAt.Value)) { IsAllowed = false; return false; }
+        return IsAllowed;
+    }
+
+    public void StartHeartbeat(TimeSpan interval)
+    {
+        _timer?.Dispose();
+        _timer = new Timer(async _ => await VerifyAsync("heartbeat"), null, interval, interval);
+    }
+
+    public async Task NotifyExitAsync()
+    {
+        _timer?.Dispose();
+        try
+        {
+            var payload = new { machineId = MachineId, sessionId = _sessionId, processId = Environment.ProcessId, action = "exit" };
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            await _http.PostAsync($"{HubUrl}/api/license/exit", content);
+        }
+        catch { }
+    }
+
+    public async Task ReportErrorAsync(string source, string message, string severity = "Error")
+    {
+        try
+        {
+            var payload = new { machineId = MachineId, severity, source, message };
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            await _http.PostAsync($"{HubUrl}/api/license/report-error", content);
+        }
+        catch { }
+    }
+
+    private void SaveCache()
+    {
+        try { File.WriteAllText(_cachePath, Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { MachineId, Status, IsAllowed, TrialExpiresAt, _lastKnownUtc })))); }
+        catch { }
+    }
+
+    private void LoadCache()
+    {
+        try
+        {
+            if (!File.Exists(_cachePath)) return;
+            using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(File.ReadAllText(_cachePath))));
+            var r = doc.RootElement;
+            if (r.TryGetProperty("Status", out var s)) Status = s.GetString() ?? "Trial";
+            if (r.TryGetProperty("IsAllowed", out var a)) IsAllowed = a.GetBoolean();
+            if (r.TryGetProperty("_lastKnownUtc", out var lk) && DateTime.TryParse(lk.GetString(), out var d)) _lastKnownUtc = d;
+        }
+        catch { }
+    }
+}`
+                };
+            }
+
+            if (lang === 'python') {
+                return {
+                    filename: 'license_client.py',
+                    code: `# Drop-in License Hub Client for ${appName} (Python stdlib only, zero pip install)
+import atexit, hashlib, json, os, platform, threading, urllib.request, uuid
+
+HUB_URL = "${hubUrl}"
+APP_NAME = "${appName.replace(/"/g, '')}"
+APP_VERSION = "${version.replace(/"/g, '')}"
+PREFIX = "${prefix}"
+SESSION_ID = uuid.uuid4().hex${incRec ? `\nMASTER_RECOVERY_SYNC_URL = "${apiUrl}/api/master-recovery/sync"` : ''}
+
+def get_machine_id():
+    raw = f"{platform.node()}|{os.cpu_count()}|{platform.system()}"
+    h = hashlib.sha256(raw.encode()).hexdigest().upper()
+    return f"{PREFIX}-{h[0:4]}-{h[4:8]}-{h[8:12]}-{h[12:16]}"
+
+MACHINE_ID = get_machine_id()
+
+def _post(path, payload, timeout=8):
+    req = urllib.request.Request(
+        f"{HUB_URL}{path}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+def verify(action="heartbeat", client_name="", phone=""):
+    try:
+        return _post("/api/license/verify", {
+            "machineId": MACHINE_ID,
+            "restaurantName": APP_NAME,
+            "clientName": client_name or os.getenv("USERNAME") or os.getenv("USER") or "user",
+            "phoneNumber": phone,
+            "clientVersion": APP_VERSION,
+            "sessionId": SESSION_ID,
+            "processId": os.getpid(),
+            "appName": APP_NAME,
+            "action": action,
+        })
+    except Exception as ex:
+        return {"success": False, "isAllowed": True, "offline": True, "error": str(ex)}
+
+def notify_exit():
+    try:
+        _post("/api/license/exit", {"machineId": MACHINE_ID, "sessionId": SESSION_ID, "processId": os.getpid(), "action": "exit"})
+    except Exception:
+        pass
+
+def start_heartbeat(interval_sec=120):
+    def _loop():
+        while True:
+            threading.Event().wait(interval_sec)
+            verify("heartbeat")
+    t = threading.Thread(target=_loop, daemon=True)
+    t.start()
+    atexit.register(notify_exit)
+
+if __name__ == "__main__":
+    res = verify("startup")
+    print("Machine ID:", MACHINE_ID)
+    print("License Response:", res)
+    if not res.get("isAllowed", True):
+        raise SystemExit(f"License blocked: {res.get('developerMessage', 'Contact developer')}")
+    start_heartbeat(120)`
+                };
+            }
+
+            if (lang === 'nodejs') {
+                return {
+                    filename: 'licenseClient.js',
+                    code: `// Drop-in License Hub Client for ${appName} (Node.js 18+ / Electron)
+const crypto = require('crypto');
+const os = require('os');
+
+const HUB_URL = '${hubUrl}';
+const APP_NAME = '${appName.replace(/'/g, '')}';
+const APP_VERSION = '${version.replace(/'/g, '')}';
+const PREFIX = '${prefix}';
+const SESSION_ID = crypto.randomBytes(16).toString('hex');${incRec ? `\nconst MASTER_RECOVERY_SYNC_URL = '${apiUrl}/api/master-recovery/sync';` : ''}
+
+function getMachineId() {
+  const raw = \`\${os.hostname()}|\${os.cpus().length}|\${os.platform()}\`;
+  const h = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
+  return \`\${PREFIX}-\${h.slice(0,4)}-\${h.slice(4,8)}-\${h.slice(8,12)}-\${h.slice(12,16)}\`;
+}
+
+const MACHINE_ID = getMachineId();
+let timer = null;
+
+async function verify(action = 'heartbeat', clientName = '', phone = '') {
+  try {
+    const res = await fetch(\`\${HUB_URL}/api/license/verify\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        machineId: MACHINE_ID,
+        restaurantName: APP_NAME,
+        clientName: clientName || os.userInfo().username,
+        phoneNumber: phone,
+        clientVersion: APP_VERSION,
+        sessionId: SESSION_ID,
+        processId: process.pid,
+        appName: APP_NAME,
+        action
+      })
+    });
+    return await res.json();
+  } catch (err) {
+    return { success: false, isAllowed: true, offline: true, error: err.message };
+  }
+}
+
+async function notifyExit() {
+  if (timer) clearInterval(timer);
+  try {
+    await fetch(\`\${HUB_URL}/api/license/exit\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE_ID, sessionId: SESSION_ID, processId: process.pid, action: 'exit' })
+    });
+  } catch {}
+}
+
+function startHeartbeat(intervalMs = 120000) {
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => verify('heartbeat'), intervalMs);
+  process.on('SIGINT', async () => { await notifyExit(); process.exit(0); });
+  process.on('SIGTERM', async () => { await notifyExit(); process.exit(0); });
+}
+
+module.exports = { MACHINE_ID, verify, startHeartbeat, notifyExit${incRec ? ', MASTER_RECOVERY_SYNC_URL' : ''} };`
+                };
+            }
+
+            if (lang === 'powershell') {
+                return {
+                    filename: `test-${prefix.toLowerCase()}-license.ps1`,
+                    code: `# 1-line live test against ${hubUrl}
+$body = @{
+  machineId = "${prefix}-TEST-0001-DEMO-0001"
+  restaurantName = "${appName.replace(/"/g, '')}"
+  clientName = $env:USERNAME
+  clientVersion = "${version.replace(/"/g, '')}"
+  sessionId = [guid]::NewGuid().ToString("N")
+  processId = $PID
+  appName = "${appName.replace(/"/g, '')}"
+  action = "startup"
+} | ConvertTo-Json
+Invoke-RestMethod -Uri "${hubUrl}/api/license/verify" -Method POST -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 4`
+                };
+            }
+
+            return {
+                filename: `integrate-${prefix.toLowerCase()}-prompt.txt`,
+                code: `Integrate this software project ("${appName}", version "${version}") with my License Hub at ${hubUrl}:
+1. Add a reusable LicenseClient helper using Machine ID prefix "${prefix}" (SHA-256 of machine name + CPU count + OS ID -> "${prefix}-XXXX-XXXX-XXXX-XXXX").
+2. On app startup, call POST ${hubUrl}/api/license/verify with action="startup", machineId, restaurantName="${appName}", clientName, clientVersion="${version}", sessionId (GUID per run), processId, and appName. If response.isAllowed is false, show a lock screen with response.developerMessage and block app access.
+3. Start a background heartbeat every 2 minutes with action="heartbeat".
+4. On app exit, call POST ${hubUrl}/api/license/exit with machineId, sessionId, processId, and action="exit".
+5. Keep offline fallback cache with clock rollback detection (-10 minutes).
+6. Forward uncaught errors to POST ${hubUrl}/api/license/report-error.${incRec ? `\n7. Optional: if this app has an Admin/Master login, sync encrypted escrow via POST ${apiUrl}/api/master-recovery/sync.` : ''}
+Verify the build compiles cleanly with 0 errors.`
+            };
+        }
+
+        function renderSdkPreview() {
+            const p = buildSdkPayload();
+            document.getElementById('sdkCodePreview').textContent = p.code;
+            document.getElementById('sdkStatusMsg').innerText = `Ready: ${p.filename}`;
+        }
+
+        function copySdkCode() {
+            const p = buildSdkPayload();
+            navigator.clipboard.writeText(p.code);
+            document.getElementById('sdkStatusMsg').innerText = `✅ Copied ${p.filename} to clipboard!`;
+        }
+
+        function downloadSdkFile() {
+            const p = buildSdkPayload();
+            const blob = new Blob([p.code], { type: 'text/plain; charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = p.filename;
+            a.click();
+            document.getElementById('sdkStatusMsg').innerText = `⬇️ Downloaded ${p.filename}`;
+        }
 
         // Deployment & CI/CD Hub
         let savedDeployTargets = [];
